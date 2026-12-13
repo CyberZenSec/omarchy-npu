@@ -25,6 +25,15 @@ BarWidget {
   readonly property int intervalMs: Math.max(500, Math.min(10000, Number(root.setting("intervalMs", 1000)) || 1000))
   readonly property bool hideWhenUnavailable: root.setting("hideWhenUnavailable", false) === true
 
+  readonly property bool pollingEligible: root.autoRefresh
+    && root.visible
+    && !root.underFullscreen
+    && (!root.bar || (!root.bar.barHidden && !root.bar.sessionLocked))
+
+  onPollingEligibleChanged: {
+    if (!pollingEligible) restartTimer.stop()
+  }
+
   readonly property bool highLoad: npuBusy >= 80 || nspTempC >= 80
   readonly property bool activeLoad: npuBusy >= 50 || nspTempC >= 70
   readonly property string barLabel: {
@@ -82,16 +91,13 @@ BarWidget {
   Process {
     id: streamProc
     command: [root.hexstatBin, "--json", "--interval", String(root.intervalMs)]
-    running: root.autoRefresh
-      && root.visible
-      && !root.underFullscreen
-      && (!root.bar || (!root.bar.barHidden && !root.bar.sessionLocked))
+    running: root.pollingEligible && !restartTimer.running
     stdout: SplitParser {
       onRead: function(line) { root.applySampleLine(line) }
     }
     onExited: function(exitCode) {
       if (exitCode === 127) root.hexstatAvailable = false
-      if (root.autoRefresh) restartTimer.restart()
+      if (root.pollingEligible) restartTimer.restart()
     }
   }
 
@@ -99,9 +105,6 @@ BarWidget {
     id: restartTimer
     interval: 5000
     repeat: false
-    onTriggered: {
-      if (root.autoRefresh && !streamProc.running) streamProc.running = true
-    }
   }
 
   WidgetButton {
