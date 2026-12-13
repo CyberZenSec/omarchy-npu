@@ -15,8 +15,29 @@ An [Omarchy](https://omarchy.org/) shell bar plugin showing live **Qualcomm Hexa
 
 ## Requirements
 
-- A Qualcomm Snapdragon Linux laptop with FastRPC (`fastrpc`) and **`hexstat`** installed on `PATH`:
-  - Built from [CyberZenSec/hexrt](https://github.com/CyberZenSec/hexrt) (or packaged in `omarchy-pkgs` via [omacom/omarchy-pkgs#5646](https://github.com/omacom/omarchy-pkgs/pull/5646)).
+- A Qualcomm Snapdragon Linux laptop with FastRPC (`fastrpc`) and **`hexstat`** installed on `PATH` (or configured via `hexstatPath`).
+
+### Installing `hexstat` (pinned, integrity-verified `hexstat`-only build)
+
+Build and install **only** the `hexstat` binary from the pinned [CyberZenSec/hexrt `v0.1.0`](https://github.com/CyberZenSec/hexrt/releases/tag/v0.1.0) release tarball without touching any existing plugins, shell configs, or systemd units:
+
+```bash
+(
+  set -euo pipefail
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL "https://github.com/CyberZenSec/hexrt/archive/refs/tags/v0.1.0.tar.gz" -o "$work/hexrt-0.1.0.tar.gz"
+  echo "38dc8c5fe1501f5a0236c508aa78787c8d49077c83e9e32628838f5feb48a3c5  $work/hexrt-0.1.0.tar.gz" | sha256sum -c -
+  tar -xzf "$work/hexrt-0.1.0.tar.gz" -C "$work"
+  cmake -S "$work/hexrt-0.1.0" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DHEXRT_USE_COMPAT_FASTRPC=ON
+  cmake --build "$work/build" --target hexstat
+  install -Dm755 "$work/build/hexstat" "$HOME/.local/bin/hexstat"
+)
+```
+
+Prerequisites for building `hexstat`: `cmake` and a C/C++ compiler (`base-devel`). Runtime `fastrpc` is loaded dynamically when present and is not required at build time. Ensure `$HOME/.local/bin` is on `PATH` (default on Omarchy) or set `hexstatPath` explicitly. (Do not run `hexrt`'s full desktop installer if you only want `hexstat`.)
+
+Once [omacom/omarchy-pkgs#5646](https://github.com/omacom/omarchy-pkgs/pull/5646) is published, `hexstat` will also be installable as an Arch package on `aarch64`.
 
 ## Install
 
