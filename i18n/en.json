@@ -1,0 +1,21 @@
+{
+  "title": "Hexagon NPU",
+  "tooltip": "Hexagon NPU %1% · HVX %2% · HMX %3% · %4 °C",
+  "tooltip.missing": "Hexagon NPU (install hexstat)",
+  "engines": "Engines",
+  "npu": "NPU Total",
+  "hvx": "HVX Vector",
+  "hmx": "HMX Matrix",
+  "percent": "%1%",
+  "telemetry": "Telemetry",
+  "clock": "CDSP Clock",
+  "mhz": "%1 MHz",
+  "temp": "NSP Temp",
+  "tempC": "%1 °C",
+  "power": "Power",
+  "watts": "%1 W",
+  "status.running": "CDSP Active",
+  "status.offline": "CDSP Offline",
+  "status.missing": "hexstat not found on PATH",
+  "hint.click": "Left click: details · Right click: open btop"
+}
