@@ -17,9 +17,17 @@ An [Omarchy](https://omarchy.org/) shell bar plugin showing live **Qualcomm Hexa
 
 - A Qualcomm Snapdragon Linux laptop with FastRPC (`fastrpc`) and **`hexstat`** installed on `PATH` (or configured via `hexstatPath`).
 
-### Installing `hexstat` (pinned, integrity-verified `hexstat`-only build)
+### Installing `hexstat`
 
-Build and install **only** the `hexstat` binary from the pinned [CyberZenSec/hexrt `v0.1.0`](https://github.com/CyberZenSec/hexrt/releases/tag/v0.1.0) release tarball without touching any existing plugins, shell configs, or systemd units:
+On Omarchy (`aarch64`), `hexstat` is packaged in the `omarchy` repository ([omacom/omarchy-pkgs#5646](https://github.com/omacom/omarchy-pkgs/pull/5646)):
+
+```bash
+sudo pacman -S hexstat
+```
+
+#### Building `hexstat` from source (pinned, integrity-verified)
+
+Alternatively, build and install **only** the `hexstat` binary from the pinned [CyberZenSec/hexrt `v0.1.0`](https://github.com/CyberZenSec/hexrt/releases/tag/v0.1.0) release tarball without touching any existing plugins, shell configs, or systemd units:
 
 ```bash
 (
@@ -35,9 +43,7 @@ Build and install **only** the `hexstat` binary from the pinned [CyberZenSec/hex
 )
 ```
 
-Prerequisites for building `hexstat`: `cmake` and a C/C++ compiler (`base-devel`). Runtime `fastrpc` is loaded dynamically when present and is not required at build time. Ensure `$HOME/.local/bin` is on `PATH` (default on Omarchy) or set `hexstatPath` explicitly. (Do not run `hexrt`'s full desktop installer if you only want `hexstat`.)
-
-Once [omacom/omarchy-pkgs#5646](https://github.com/omacom/omarchy-pkgs/pull/5646) is published, `hexstat` will also be installable as an Arch package on `aarch64`.
+Prerequisites for building from source: `cmake` and a C/C++ compiler (`base-devel`). Runtime `fastrpc` is loaded dynamically when present and is not required at build time. Ensure `$HOME/.local/bin` is on `PATH` (default on Omarchy) or set `hexstatPath` explicitly. (Do not run `hexrt`'s full desktop installer if you only want `hexstat`.)
 
 ## Install
 
