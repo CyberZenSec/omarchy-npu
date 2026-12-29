@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "id": "cyberzensec.npu",
   "name": "NPU Monitor",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "CyberZenSec",
   "license": "MIT",
-  "description": "Live Linux NPU utilization, engines, clocks, memory, temperature, and power for Intel Core Ultra, AMD Ryzen AI, Qualcomm Hexagon, and Linux accel NPUs",
+  "description": "Live Linux NPU utilization, engines, clocks, memory, throughput, temperature, and power for Intel Core Ultra, AMD Ryzen AI, Apple Silicon ANE, Qualcomm Hexagon, and Linux accel NPUs",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "NPU Monitor",
-    "description": "Shows live NPU load, engine utilization, clocks, memory, temperature, and power across Intel, AMD, Qualcomm, and Linux accel NPUs",
+    "description": "Shows live NPU load, engine utilization, clocks, memory, throughput, temperature, and power across Intel, AMD, Apple Silicon, Qualcomm, and Linux accel NPUs",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

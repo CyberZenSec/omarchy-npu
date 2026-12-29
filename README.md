@@ -1,6 +1,6 @@
 # omarchy-npu
 
-An [Omarchy](https://omarchy.org/) shell bar plugin showing live **Linux NPU** utilization, engine load, clocks, memory, temperature, and power draw across **Intel Core Ultra**, **AMD Ryzen AI**, **Qualcomm Snapdragon**, and generic Linux `accel` NPUs.
+An [Omarchy](https://omarchy.org/) shell bar plugin showing live **Linux NPU** utilization, engine load, clocks, memory, throughput, temperature, and power draw across **Intel Core Ultra**, **AMD Ryzen AI**, **Apple Silicon**, **Qualcomm Snapdragon**, and generic Linux `accel` NPUs.
 
 ![NPU Monitor preview](preview.png)
 
@@ -12,6 +12,7 @@ Auto-detected at startup — no manual driver selection needed:
 | --- | --- | --- | --- |
 | **Intel Core Ultra** (Meteor / Arrow / Lunar / Panther / Wildcat / Nova Lake) | Mainline `intel_vpu` (`/sys/class/accel/accel*`) | **None** | NPU Total %, NPU Clock / Max MHz, Resident Memory, Active/Idle state, NPU Temp (if exposed) |
 | **AMD Ryzen AI** (Phoenix / Hawk Point XDNA, Strix / Krackan / Strix Halo XDNA 2) | Mainline `amdxdna` (DRM `fdinfo` + read-only `AMDXDNA_GET_INFO` while awake) | **None** | NPU Total %, AIE Column utilization, MP-NPU Clock, H-Clock, Allocated Memory, NPU Power (W) |
+| **Apple Silicon** (M1 / M2 / M3 / M4 / M5 Apple Neural Engine on Linux) | `omarchy-ane` (`ane` / `ane_t6021` `ane_stats` sysfs) or `eiln/ane` under `/sys/class/accel/*` | **None** | NPU Total %, Throughput (`jobs/s`), Active/Idle/Wedged status, SoC model detection |
 | **Qualcomm Snapdragon** (Hexagon HTP / CDSP) | FastRPC + `hexstat` | `hexstat` (`sudo pacman -S hexstat`) | NPU Total %, HVX Vector %, HMX Matrix %, CDSP Clock, NSP Temp, Power (W) |
 | **Rockchip & Generic Linux `accel`** | Mainline `rocket` / `/sys/class/accel/*` or readable `rknpu` debugfs | **None** | NPU Total %, per-core load (`rknpu`), Active/Idle state, NPU Temp |
 
@@ -29,7 +30,7 @@ Auto-detected at startup — no manual driver selection needed:
 omarchy plugin add https://github.com/CyberZenSec/omarchy-npu.git --enable
 ```
 
-Intel Core Ultra (`intel_vpu`) and AMD Ryzen AI (`amdxdna`) work out of the box with `python3` (included with Omarchy).
+Intel Core Ultra (`intel_vpu`), AMD Ryzen AI (`amdxdna`), and Apple Silicon (`omarchy-ane` / `eiln/ane`) work out of the box with `python3` (included with Omarchy).
 
 ### Optional: Qualcomm Snapdragon (`hexstat`)
 
@@ -63,7 +64,7 @@ Customize per-widget options via `omarchy bar set`:
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `backend` | `"auto"` | Force a specific backend (`"auto"`, `"intel"`, `"amd"`, `"hexagon"`, `"rknpu"`, `"accel"`) |
+| `backend` | `"auto"` | Force a specific backend (`"auto"`, `"intel"`, `"amd"`, `"apple"`, `"hexagon"`, `"rknpu"`, `"accel"`) |
 | `intervalMs` | `1000` | Polling interval in milliseconds (`500`–`10000`) |
 | `hideWhenUnavailable` | `false` | Hide the widget if no supported NPU is detected |
 | `hexstatPath` | `"hexstat"` | Path or binary name for Qualcomm `hexstat` |

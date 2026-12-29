@@ -6,6 +6,8 @@ detection across:
   - Intel NPU (drivers/accel/ivpu, Core Ultra Meteor/Arrow/Lunar/Panther Lake)
   - AMD Ryzen AI NPU (drivers/accel/amdxdna, XDNA / XDNA 2 via DRM fdinfo and
     read-only DRM_IOCTL_AMDXDNA_GET_INFO while awake)
+  - Apple Neural Engine (Apple Silicon on Linux via omarchy-ane ane_stats or
+    eiln/ane under /sys/class/accel/accel*)
   - Qualcomm Hexagon NPU (Snapdragon Linux via hexstat over FastRPC)
   - Rockchip NPU (mainline drivers/accel/rocket or readable rknpu debugfs)
   - Generic Linux /sys/class/accel/accel* accelerators
@@ -68,6 +70,26 @@ AMD_NPU_PCI_NAMES = {
     0x17F1: "AMD Ryzen AI NPU (XDNA 2)",
     0x17F2: "AMD Ryzen AI NPU (XDNA 2)",
     0x17F3: "AMD Ryzen AI NPU (XDNA 2)",
+}
+
+APPLE_ANE_COMPAT_NAMES = {
+    "apple,t8103-ane": "Apple Neural Engine (M1)",
+    "apple,t6000-ane": "Apple Neural Engine (M1 Pro)",
+    "apple,t6001-ane": "Apple Neural Engine (M1 Max)",
+    "apple,t6002-ane": "Apple Neural Engine (M1 Ultra)",
+    "apple,t8112-ane": "Apple Neural Engine (M2)",
+    "apple,t6020-ane": "Apple Neural Engine (M2 Pro)",
+    "apple,t6021-ane": "Apple Neural Engine (M2 Max)",
+    "apple,t6022-ane": "Apple Neural Engine (M2 Ultra)",
+    "apple,t8122-ane": "Apple Neural Engine (M3)",
+    "apple,t6030-ane": "Apple Neural Engine (M3 Pro)",
+    "apple,t6031-ane": "Apple Neural Engine (M3 Max)",
+    "apple,t6034-ane": "Apple Neural Engine (M3 Max)",
+    "apple,t8132-ane": "Apple Neural Engine (M4)",
+    "apple,t6040-ane": "Apple Neural Engine (M4 Pro)",
+    "apple,t6041-ane": "Apple Neural Engine (M4 Max)",
+    "apple,t8142-ane": "Apple Neural Engine (M5)",
+    "apple,t8152-ane": "Apple Neural Engine (M5)",
 }
 
 SIZE_UNIT_MULT = {
@@ -155,6 +177,7 @@ def discover_npu_thermal_paths(sys_root="/sys"):
             or "cdsp" in ztype
             or "vpu" in ztype
             or "xdna" in ztype
+            or re.search(r"(?:^|[-_])ane(?:$|[-_0-9])", ztype)
         ):
             paths.append((ztype, tpath))
     return paths
@@ -200,6 +223,7 @@ def make_sample(
     temp_label="npu",
     power_w=None,
     mem_mb=None,
+    jobs_per_sec=None,
 ):
     return {
         "backend": backend,
@@ -218,6 +242,7 @@ def make_sample(
         "temp_label": temp_label,
         "power_w": round(float(power_w), 2) if power_w is not None else None,
         "mem_mb": round(float(mem_mb), 1) if mem_mb is not None else None,
+        "jobs_per_sec": round(float(jobs_per_sec), 1) if jobs_per_sec is not None else None,
     }
 
 
@@ -598,7 +623,154 @@ class AmdXdnaBackend:
 
 
 # ---------------------------------------------------------------------------
-# Backend 3: Qualcomm Hexagon NPU (hexstat over FastRPC)
+# Backend 3: Apple Neural Engine (omarchy-ane / eiln/ane on Apple Silicon Linux)
+# ---------------------------------------------------------------------------
+def read_of_compatibles(dev_dir):
+    compats = []
+    of_path = os.path.join(dev_dir, "of_node", "compatible")
+    try:
+        with open(of_path, "rb") as f:
+            raw = f.read(1024)
+        for part in raw.split(b"\x00"):
+            s = part.decode("utf-8", errors="replace").strip().lower()
+            if s:
+                compats.append(s)
+    except OSError:
+        pass
+    if not compats:
+        uevent = read_str(os.path.join(dev_dir, "uevent"))
+        for line in uevent.splitlines():
+            if line.startswith("OF_COMPATIBLE_"):
+                val = line.split("=", 1)[1].strip().lower()
+                if val and not val.isdigit():
+                    compats.append(val)
+    return compats
+
+
+def parse_ane_stats(text):
+    """Parse omarchy-ane ane_stats sysfs ('busy_ns <u64>\\njobs <u64>\\n')."""
+    busy_ns = None
+    jobs = None
+    for line in str(text or "").splitlines():
+        parts = line.strip().split()
+        if len(parts) < 2:
+            continue
+        key = parts[0].lower()
+        try:
+            val = int(parts[1], 10)
+        except ValueError:
+            continue
+        if val < 0:
+            continue
+        if key == "busy_ns":
+            busy_ns = val
+        elif key == "jobs":
+            jobs = val
+    return busy_ns, jobs
+
+
+def is_apple_ane_device(dev_dir, drv_name):
+    if drv_name in ("ane", "ane_t6021", "apple-ane", "apple_ane") or drv_name.startswith("ane_"):
+        return True
+    if os.path.exists(os.path.join(dev_dir, "ane_stats")):
+        return True
+    for c in read_of_compatibles(dev_dir):
+        if c.startswith("apple,") and "ane" in c:
+            return True
+    return False
+
+
+class AppleAneBackend:
+    def __init__(self, accel_dir, sys_root="/sys", proc_root="/proc"):
+        self.accel_dir = accel_dir
+        self.dev_dir = os.path.join(accel_dir, "device")
+        self.proc_root = proc_root
+        self.thermal_paths = discover_npu_thermal_paths(sys_root)
+        self.device_name = self._detect_name()
+        self._prev_busy_ns = None
+        self._prev_jobs = None
+        self._prev_ts = None
+
+    def _detect_name(self):
+        for compat in read_of_compatibles(self.dev_dir):
+            if compat in APPLE_ANE_COMPAT_NAMES:
+                return APPLE_ANE_COMPAT_NAMES[compat]
+        return "Apple Neural Engine"
+
+    def _read_ane_stats_path(self):
+        for p in (
+            os.path.join(self.dev_dir, "ane_stats"),
+            os.path.join(self.accel_dir, "ane_stats"),
+        ):
+            if os.access(p, os.R_OK):
+                return p
+        return None
+
+    def sample(self, now=None):
+        ts = time.monotonic() if now is None else now
+        busy_pct = 0.0
+        jobs_per_sec = None
+
+        stats_path = self._read_ane_stats_path()
+        if stats_path:
+            busy_ns, jobs = parse_ane_stats(read_str(stats_path))
+            if busy_ns is not None:
+                if self._prev_busy_ns is not None and self._prev_ts is not None:
+                    dt_s = ts - self._prev_ts
+                    if dt_s > 0:
+                        db_ns = busy_ns - self._prev_busy_ns
+                        if db_ns >= 0:
+                            busy_pct = clamp((db_ns / (dt_s * 1_000_000_000.0)) * 100.0, 0.0, 100.0)
+                        if jobs is not None and self._prev_jobs is not None:
+                            dj = jobs - self._prev_jobs
+                            if dj >= 0:
+                                jobs_per_sec = dj / dt_s
+                elif jobs is not None:
+                    jobs_per_sec = 0.0
+                self._prev_busy_ns = busy_ns
+                self._prev_jobs = jobs
+                self._prev_ts = ts
+        else:
+            # Fallback for eiln/ane without ane_stats: optional DRM fdinfo
+            eng_ns, _mem_bytes, _clients = scan_drm_fdinfo(
+                {"ane", "ane_t6021"}, ("drm-engine-",), proc_root=self.proc_root
+            )
+            if self._prev_busy_ns is not None and self._prev_ts is not None:
+                dt_ns = (ts - self._prev_ts) * 1_000_000_000.0
+                db_ns = eng_ns - self._prev_busy_ns
+                if dt_ns > 0 and db_ns >= 0:
+                    busy_pct = clamp((db_ns / dt_ns) * 100.0, 0.0, 100.0)
+            self._prev_busy_ns = eng_ns
+            self._prev_ts = ts
+
+        wedged = read_int(os.path.join(self.dev_dir, "wedged")) == 1
+        runtime_status = read_str(os.path.join(self.dev_dir, "power", "runtime_status")).lower()
+        temp_c = read_max_temp(self.thermal_paths)
+
+        is_active = (not wedged) and (
+            runtime_status == "active"
+            or busy_pct > 0.1
+            or (jobs_per_sec is not None and jobs_per_sec > 0.0)
+        )
+        status = "wedged" if wedged else ("active" if is_active else "idle")
+        return make_sample(
+            backend="apple_ane",
+            available=True,
+            active=is_active,
+            status=status,
+            device=self.device_name,
+            npu_busy_pct=busy_pct,
+            temp_c=temp_c,
+            temp_label="npu",
+            jobs_per_sec=jobs_per_sec,
+        )
+
+    def close(self):
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Backend 4: Qualcomm Hexagon NPU (hexstat over FastRPC)
 # ---------------------------------------------------------------------------
 def stop_helper(proc, thread=None):
     if proc is None:
@@ -909,6 +1081,8 @@ def discover_accel_devices(sys_root="/sys"):
             kind = "intel"
         elif drv == "amdxdna" or (vendor == 0x1022 and drv in ("", "amdxdna")):
             kind = "amd"
+        elif is_apple_ane_device(dev_dir, drv):
+            kind = "apple"
         else:
             kind = "accel"
         found.append((kind, drv, adir))
@@ -948,6 +1122,12 @@ def create_backend(
                 return AmdXdnaBackend(adir, sys_root=sys_root, proc_root=proc_root, dev_root=dev_root)
         return None
 
+    if pref in ("apple", "ane", "apple_ane"):
+        for kind, _drv, adir in accels:
+            if kind == "apple":
+                return AppleAneBackend(adir, sys_root=sys_root, proc_root=proc_root)
+        return None
+
     if pref == "hexagon":
         return HexagonBackend(hexstat_bin, interval_ms, sys_root=sys_root)
 
@@ -963,17 +1143,22 @@ def create_backend(
                 return IntelVpuBackend(adir, sys_root=sys_root)
             if kind == "amd":
                 return AmdXdnaBackend(adir, sys_root=sys_root, proc_root=proc_root, dev_root=dev_root)
+            if kind == "apple":
+                return AppleAneBackend(adir, sys_root=sys_root, proc_root=proc_root)
             return GenericAccelBackend(adir, drv, sys_root=sys_root, proc_root=proc_root)
         return None
 
     # Auto mode:
-    # 1. Native Linux accel drivers (Intel NPU, AMD Ryzen AI, Rocket, etc.)
+    # 1. Native Linux accel drivers (Intel NPU, AMD Ryzen AI, Apple ANE)
     for kind, _drv, adir in accels:
         if kind == "intel":
             return IntelVpuBackend(adir, sys_root=sys_root)
     for kind, _drv, adir in accels:
         if kind == "amd":
             return AmdXdnaBackend(adir, sys_root=sys_root, proc_root=proc_root, dev_root=dev_root)
+    for kind, _drv, adir in accels:
+        if kind == "apple":
+            return AppleAneBackend(adir, sys_root=sys_root, proc_root=proc_root)
 
     # 2. Qualcomm Hexagon (hexstat installed OR Snapdragon FastRPC present)
     if HexagonBackend._resolve_bin(hexstat_bin) or has_qualcomm_fastrpc(dev_root=dev_root, sys_root=sys_root):
@@ -1000,7 +1185,7 @@ def main():
     parser = argparse.ArgumentParser(description="Universal Linux NPU telemetry helper")
     parser.add_argument("--interval", type=int, default=1000, help="Polling interval in ms (500-10000)")
     parser.add_argument("--hexstat", default="hexstat", help="Path or binary name for Qualcomm hexstat")
-    parser.add_argument("--backend", default="auto", help="auto|intel|amd|hexagon|rknpu|accel")
+    parser.add_argument("--backend", default="auto", help="auto|intel|amd|apple|hexagon|rknpu|accel")
     parser.add_argument("--once", action="store_true", help="Emit a single telemetry sample and exit")
     args = parser.parse_args()
 

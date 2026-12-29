@@ -239,5 +239,81 @@ class TestHexagonAndRockchipAndSanitization(unittest.TestCase):
         self.assertEqual(engines[0]["label"], "Core 0")
 
 
+class TestAppleAneBackend(unittest.TestCase):
+    def test_apple_ane_omarchy_stats_busy_jobs_and_wedged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = Path(tmp) / "sys"
+            accel = sys_root / "class" / "accel" / "accel0"
+            dev = accel / "device"
+            drv_target = sys_root / "bus" / "platform" / "drivers" / "ane_t6021"
+            drv_target.mkdir(parents=True)
+            dev.mkdir(parents=True)
+            os.symlink(drv_target, dev / "driver")
+
+            of_dir = dev / "of_node"
+            of_dir.mkdir(parents=True)
+            (of_dir / "compatible").write_bytes(b"apple,t6021-ane\x00apple,ane\x00")
+            write_text(dev / "ane_stats", "busy_ns 1000000000\njobs 100\n")
+            write_text(dev / "wedged", "0\n")
+
+            backend = telemetry.create_backend(
+                backend_pref="auto",
+                hexstat_bin="/nonexistent/hexstat",
+                sys_root=str(sys_root),
+                dev_root=str(Path(tmp) / "dev"),
+                rknpu_load=str(Path(tmp) / "no_rknpu"),
+            )
+            self.assertIsInstance(backend, telemetry.AppleAneBackend)
+
+            s1 = backend.sample(now=50.0)
+            self.assertTrue(s1["available"])
+            self.assertEqual(s1["backend"], "apple_ane")
+            self.assertEqual(s1["device"], "Apple Neural Engine (M2 Max)")
+            self.assertEqual(s1["npu_busy_pct"], 0.0)
+            self.assertEqual(s1["jobs_per_sec"], 0.0)
+
+            # Advance 2.0s with 1.2s busy_ns (60.0%) and 240 jobs (120.0 jobs/s)
+            write_text(dev / "ane_stats", "busy_ns 2200000000\njobs 340\n")
+            s2 = backend.sample(now=52.0)
+            self.assertEqual(s2["npu_busy_pct"], 60.0)
+            self.assertEqual(s2["jobs_per_sec"], 120.0)
+            self.assertEqual(s2["status"], "active")
+            self.assertTrue(s2["active"])
+
+            # Wedged state reported as warning status
+            write_text(dev / "wedged", "1\n")
+            s3 = backend.sample(now=53.0)
+            self.assertEqual(s3["status"], "wedged")
+            self.assertFalse(s3["active"])
+
+    def test_apple_ane_m1_without_ane_stats_falls_back_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = Path(tmp) / "sys"
+            proc_root = Path(tmp) / "proc"
+            accel = sys_root / "class" / "accel" / "accel0"
+            dev = accel / "device"
+            drv_target = sys_root / "bus" / "platform" / "drivers" / "ane"
+            drv_target.mkdir(parents=True)
+            dev.mkdir(parents=True)
+            os.symlink(drv_target, dev / "driver")
+            write_text(dev / "uevent", "DRIVER=ane\nOF_COMPATIBLE_0=apple,t8103-ane\n")
+            write_text(dev / "power" / "runtime_status", "active\n")
+
+            backend = telemetry.create_backend(
+                backend_pref="apple",
+                hexstat_bin="/nonexistent/hexstat",
+                sys_root=str(sys_root),
+                proc_root=str(proc_root),
+                dev_root=str(Path(tmp) / "dev"),
+                rknpu_load=str(Path(tmp) / "no_rknpu"),
+            )
+            self.assertIsInstance(backend, telemetry.AppleAneBackend)
+            s = backend.sample(now=10.0)
+            self.assertEqual(s["device"], "Apple Neural Engine (M1)")
+            self.assertTrue(s["available"])
+            self.assertEqual(s["status"], "active")
+            self.assertIsNone(s["jobs_per_sec"])
+
+
 if __name__ == "__main__":
     unittest.main()

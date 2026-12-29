@@ -25,6 +25,7 @@ BarWidget {
   property string tempLabelKey: "temp"
   property real powerW: -999
   property real memMb: -1
+  property real jobsPerSec: -1
   property bool npuActive: false
   property bool popupOpen: false
 
@@ -49,18 +50,20 @@ BarWidget {
 
   readonly property bool highLoad: npuBusy >= 80 || tempC >= 80
   readonly property bool activeLoad: npuBusy >= 50 || tempC >= 70
-  readonly property bool hasTelemetry: clockMhz >= 0 || hclockMhz >= 0 || memMb >= 0 || tempC > -100 || powerW >= 0
+  readonly property bool hasTelemetry: clockMhz >= 0 || hclockMhz >= 0 || memMb >= 0 || jobsPerSec >= 0 || tempC > -100 || powerW >= 0
 
   readonly property string titleText: {
     if (backendName === "hexagon") return strings.t("title.hexagon")
     if (backendName === "intel_vpu") return strings.t("title.intel")
     if (backendName === "amdxdna") return strings.t("title.amd")
+    if (backendName === "apple_ane") return strings.t("title.apple")
     return strings.t("title")
   }
 
   readonly property string statusTextValue: {
     if (missingHelper) return strings.t("status.missingHelper")
     if (!npuAvailable) return strings.t("status.unavailable")
+    if (statusKey === "wedged") return strings.t("status.wedged")
     if (statusKey === "cdsp_active") return strings.t("status.cdspActive")
     if (statusKey === "cdsp_offline") return strings.t("status.cdspOffline")
     if (statusKey === "active" || npuActive) return strings.t("status.active")
@@ -84,6 +87,8 @@ BarWidget {
     }
     if (root.tempC > -100) {
       parts.push(strings.t("tempC").arg(Commons.I18n.formatNumber(root.tempC, 1)))
+    } else if (root.jobsPerSec > 0) {
+      parts.push(strings.t("jobsRate").arg(Commons.I18n.formatNumber(root.jobsPerSec, root.jobsPerSec >= 10 ? 0 : 1)))
     } else if (root.memMb > 0) {
       parts.push(root.formatMemory(root.memMb))
     }
@@ -148,6 +153,7 @@ BarWidget {
       root.tempLabelKey = obj.temp_label === "nsp" ? "temp.nsp" : "temp"
       root.powerW = safeNumber(obj.power_w, 0, 250, -999)
       root.memMb = safeNumber(obj.mem_mb, 0, 1048576, -1)
+      root.jobsPerSec = safeNumber(obj.jobs_per_sec, 0, 1000000, -1)
 
       var engList = []
       if (Array.isArray(obj.engines)) {
@@ -270,7 +276,7 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
           text: root.statusTextValue
           color: root.npuActive ? Commons.Color.accent
-            : (root.missingHelper ? Commons.Color.warning : Util.alpha(Commons.Color.popups.text, 0.55))
+            : ((root.missingHelper || root.statusKey === "wedged") ? Commons.Color.warning : Util.alpha(Commons.Color.popups.text, 0.55))
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
         }
@@ -551,6 +557,35 @@ BarWidget {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: root.formatMemory(root.memMb)
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+
+        // Submission throughput (Apple ANE ane_stats)
+        Item {
+          width: telemetryCol.width
+          height: visible ? Math.max(jobsLbl.implicitHeight, jobsVal.implicitHeight) + Style.spacing.xxs : 0
+          visible: root.jobsPerSec >= 0
+
+          Text {
+            id: jobsLbl
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: strings.t("jobs")
+            color: Util.alpha(Commons.Color.popups.text, 0.85)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          Text {
+            id: jobsVal
+            textFormat: Text.PlainText
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: strings.t("jobsRate").arg(Commons.I18n.formatNumber(root.jobsPerSec, root.jobsPerSec >= 10 ? 0 : 1))
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
