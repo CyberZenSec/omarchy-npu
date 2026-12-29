@@ -2,9 +2,7 @@
 
 An [Omarchy](https://omarchy.org/) shell bar plugin showing live **Qualcomm Hexagon NPU (CDSP)** utilization, HVX vector and HMX matrix engine load, CDSP clock, NSP temperature, and power draw on Snapdragon Linux laptops.
 
-![Bar indicator](assets/bar.png)
-
-![Popup card](assets/popup.png)
+![Hexagon NPU preview](preview.png)
 
 ## Features
 

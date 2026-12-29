@@ -4,6 +4,7 @@
   "name": "Hexagon NPU",
   "version": "1.0.0",
   "author": "CyberZenSec",
+  "license": "MIT",
   "description": "Live Qualcomm Hexagon NPU (CDSP) utilization, HVX/HMX engine load, clock, and NSP temperature for Snapdragon Linux",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
