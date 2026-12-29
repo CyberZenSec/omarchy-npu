@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "id": "cyberzensec.npu",
-  "name": "Hexagon NPU",
-  "version": "1.0.0",
+  "name": "NPU Monitor",
+  "version": "2.0.0",
   "author": "CyberZenSec",
   "license": "MIT",
-  "description": "Live Qualcomm Hexagon NPU (CDSP) utilization, HVX/HMX engine load, clock, and NSP temperature for Snapdragon Linux",
+  "description": "Live Linux NPU utilization, engines, clocks, memory, temperature, and power for Intel Core Ultra, AMD Ryzen AI, Qualcomm Hexagon, and Linux accel NPUs",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
-    "displayName": "Hexagon NPU",
-    "description": "Shows live Qualcomm Hexagon NPU load, HVX/HMX utilization, clock, and NSP thermal status",
+    "displayName": "NPU Monitor",
+    "description": "Shows live NPU load, engine utilization, clocks, memory, temperature, and power across Intel, AMD, Qualcomm, and Linux accel NPUs",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"
