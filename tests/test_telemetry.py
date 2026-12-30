@@ -315,5 +315,38 @@ class TestAppleAneBackend(unittest.TestCase):
             self.assertIsNone(s["jobs_per_sec"])
 
 
+class TestBoundedLineFramer(unittest.TestCase):
+    def test_unterminated_stream_enforces_strict_byte_ceiling(self):
+        framer = telemetry.BoundedLineFramer(max_bytes=4096)
+        chunk = b"x" * 4096
+        for _ in range(100):
+            lines = framer.feed(chunk)
+            self.assertEqual(lines, [])
+            self.assertLessEqual(len(framer.buf), 4096)
+        self.assertTrue(framer.dropping)
+        self.assertEqual(len(framer.buf), 0)
+
+        # Terminating the oversized record discards it and resumes normal framing
+        valid = b'{"cdsp_running":true,"npu_busy_pct":12.5}'
+        lines = framer.feed(b"tail-of-oversized\n" + valid + b"\n")
+        self.assertEqual(lines, [valid])
+        self.assertFalse(framer.dropping)
+        parsed = telemetry.parse_hexstat_line(lines[0].decode("utf-8"))
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["npu_busy_pct"], 12.5)
+
+    def test_oversized_single_chunk_record_discarded_and_split_valid_reassembled(self):
+        framer = telemetry.BoundedLineFramer(max_bytes=64)
+        out = framer.feed(b"a" * 80 + b"\n" + b'{"cdsp_run')
+        self.assertEqual(out, [])
+        self.assertLessEqual(len(framer.buf), 64)
+
+        out2 = framer.feed(b'ning":true,"npu_busy_pct":55}\n')
+        self.assertEqual(len(out2), 1)
+        parsed = telemetry.parse_hexstat_line(out2[0].decode("utf-8"))
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["npu_busy_pct"], 55.0)
+
+
 if __name__ == "__main__":
     unittest.main()

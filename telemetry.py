@@ -53,6 +53,7 @@ STRUCT_CLOCK_META = struct.Struct("<16sII16sII")
 # }
 STRUCT_SENSOR = struct.Struct("<64sIIII64s16sbB6s")
 MAX_AMDXDNA_SENSORS = 9
+MAX_HELPER_LINE_BYTES = 4096
 
 # PCI device maps from mainline Linux drivers/accel/ivpu and drivers/accel/amdxdna
 INTEL_NPU_PCI_NAMES = {
@@ -847,6 +848,60 @@ def parse_hexstat_line(line):
     )
 
 
+class BoundedLineFramer:
+    """Incrementally frame newline-delimited bytes with a strict byte ceiling.
+
+    Never buffers more than max_bytes of an unterminated record; oversized
+    records are discarded completely until the next newline so a runaway helper
+    cannot grow memory or emit a truncated tail as a valid record.
+    """
+
+    def __init__(self, max_bytes=MAX_HELPER_LINE_BYTES):
+        self.max_bytes = max(1, int(max_bytes))
+        self.buf = bytearray()
+        self.dropping = False
+
+    def feed(self, chunk):
+        lines = []
+        if not chunk:
+            return lines
+        view = memoryview(chunk)
+        pos = 0
+        total = len(view)
+
+        while pos < total:
+            nl = chunk.find(b"\n", pos)
+            if self.dropping:
+                if nl == -1:
+                    return lines
+                self.dropping = False
+                pos = nl + 1
+                continue
+
+            if nl == -1:
+                rem = total - pos
+                if len(self.buf) + rem > self.max_bytes:
+                    self.buf.clear()
+                    self.dropping = True
+                else:
+                    self.buf.extend(view[pos:total])
+                return lines
+
+            seg_len = nl - pos
+            if len(self.buf) + seg_len <= self.max_bytes:
+                if self.buf:
+                    self.buf.extend(view[pos:nl])
+                    lines.append(bytes(self.buf))
+                    self.buf.clear()
+                else:
+                    lines.append(bytes(view[pos:nl]))
+            else:
+                self.buf.clear()
+            pos = nl + 1
+
+        return lines
+
+
 class HexagonBackend:
     def __init__(self, hexstat_bin, interval_ms, sys_root="/sys"):
         self.hexstat_bin = hexstat_bin
@@ -875,6 +930,9 @@ class HexagonBackend:
                 [self.resolved_bin, "--json", "--interval", str(self.interval_ms)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                bufsize=0,
+                close_fds=True,
             )
         except OSError:
             self._proc = None
@@ -882,7 +940,7 @@ class HexagonBackend:
 
         def reader():
             fd = self._proc.stdout.fileno()
-            buf = b""
+            framer = BoundedLineFramer(MAX_HELPER_LINE_BYTES)
             try:
                 while not stop_event.is_set():
                     try:
@@ -894,14 +952,12 @@ class HexagonBackend:
                             break
                         continue
                     try:
-                        chunk = os.read(fd, 4096)
+                        chunk = os.read(fd, MAX_HELPER_LINE_BYTES)
                     except OSError:
                         break
                     if not chunk:
                         break
-                    buf += chunk
-                    while b"\n" in buf:
-                        raw_line, buf = buf.split(b"\n", 1)
+                    for raw_line in framer.feed(chunk):
                         parsed = parse_hexstat_line(raw_line.decode("utf-8", errors="replace").strip())
                         if parsed is not None:
                             with self._lock:
